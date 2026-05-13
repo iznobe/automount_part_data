@@ -119,7 +119,7 @@ i=-1
 q=0
 
 while true; do
-  read -rp "Voulez-vous utiliser le dossier « /media » , « /mnt » , ou « /run/media » pour monter la partition ?
+  read -rp "Voulez-vous utiliser le dossier « /mnt » , « /media » , ou « /run/media » pour monter la partition ?
   choix : [ 1 / 2 / 3 / A ] ?"
   case "$REPLY" in
   1)
