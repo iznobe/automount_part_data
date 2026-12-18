@@ -62,7 +62,7 @@ chooseLabel() {
       unset newLabel
     fi
     for i in ${!ListPart[*]}; do
-      if [[ $i == *,3 && ${ListPart[$i]} = "$newLabel" ]]; then
+      if [[ $i == *,4 && ${ListPart[$i]} = "$newLabel" ]]; then # 4 correspond au numéro de colone de ListPart pour le LABEL.
         err "votre étiquette « $newLabel » est déjà attribuée ! Choisissez-en une autre."
         unset newLabel
         break
@@ -117,7 +117,7 @@ if "$do_change"; then
 fi
 dir_tab=()
 declare -A ListPart
-declare -A Rgx=( [fstype]="^(ext[2-4]|ntfs|btrfs)" [mountP]="^(/|/boot|/home|/tmp|/usr|/var|/srv|/opt|/usr/local)$" ) # Modif btrfs
+declare -A Rgx=( [fstype]="^(ext[2-4]|ntfs|btrfs|exfat|udf)" [mountP]="^(/|/boot|/home|/tmp|/usr|/var|/srv|/opt|/usr/local)$" )
 i=-1
 q=0
 
@@ -126,15 +126,15 @@ while true; do
   choix : [ 1 / 2 / 3 / A ] ?"
   case "$REPLY" in
   1)
-    Mount="/mnt"
+    MountDir="/mnt"
     break
     ;;
   2)
-    Mount="/media"
+    MountDir="/media"
     break
     ;;
   3)
-    Mount="/run/media"
+    MountDir="/run/media"
     break
     ;;
   A)
@@ -144,7 +144,7 @@ while true; do
     *) err "Choix invalide";;
   esac
 done
-blue "Votre choix : $Mount"
+blue "Votre choix : $MountDir"
 
 while read -ra lsblkDT; do #path fstype hotplug mountpoint label
   if [[ ${lsblkDT[1]} =~ ${Rgx[fstype]} ]]; then
@@ -220,7 +220,7 @@ else
         break
         ;;
       Y|y|O|o|"")
-        blue "Votre choix : oui , je chveux changer l’étiquette."
+        blue "Votre choix : oui , je veux changer l’étiquette."
         chooseLabel
         break
         ;;
@@ -231,7 +231,7 @@ else
 fi
 
 while true; do
-  read -rp "Voulez-vous procéder au montage maintenant pour la partition « $Part » en y mettant pour étiquette « $newLabel » dans le dossier « $Mount » ? [O/n] "
+  read -rp "Voulez-vous procéder au montage maintenant pour la partition « $Part » en y mettant pour étiquette « $newLabel » dans le dossier « $MountDir » ? [O/n] "
   case "$REPLY" in
   N|n)
     err "Annulation du montage par l’utilisateur !"
@@ -281,65 +281,42 @@ while true; do
 
     if "$do_change"; then       # construction des éléments :
 
-      # if [[ $PartFstype =~ ^ext[2-4] ]]; then
-      #   e2label "$Part" "$newLabel"
-      #   if ((PartPlug == 0)); then # partition interne
-      #     echo "LABEL=$newLabel $Mount/$newLabel $PartFstype defaults" | tee -a /etc/fstab | tee -a "$log"
-      #   else # partition externe EXT2/3/4
-      #     echo "LABEL=$newLabel $Mount/$newLabel $PartFstype defaults,nofail,x-systemd.device-timeout=1" | tee -a /etc/fstab | tee -a "$log"
-      #   fi
-
-      # # Modif btrfs
-      # elif test "$PartFstype" = "btrfs"; then
-      #   btrfs filesystem label "$Part" "$newLabel"
-      #   if ((PartPlug == 0)); then # partition interne
-      #     echo "LABEL=$newLabel $Mount/$newLabel $PartFstype defaults" | tee -a /etc/fstab | tee -a "$log"
-      #   else # partition externe BTRFS
-      #     echo "LABEL=$newLabel $Mount/$newLabel $PartFstype defaults,nofail,x-systemd.device-timeout=1" | tee -a /etc/fstab | tee -a "$log"
-      #   fi
-      # elif test "$PartFstype" = "ntfs"; then
-      #   ntfslabel "$Part" "$newLabel"
-      #   if ((PartPlug == 0)); then # partition interne
-      #     echo "LABEL=$newLabel $Mount/$newLabel auto defaults,x-gvfs-show,nohidden,uid=$SUDO_UID,gid=$SUDO_GID" | tee -a /etc/fstab | tee -a "$log"
-      #   else # partition externe NTFS
-      #     echo "LABEL=$newLabel $Mount/$newLabel auto defaults,nofail,x-systemd.device-timeout=1,x-gvfs-show,nohidden,uid=$SUDO_UID,gid=$SUDO_GID" | tee -a /etc/fstab | tee -a "$log"
-      #   fi
-
-#########################################
-
+# gestion du LABEL:
       if [[ $PartFstype =~ ^ext[2-4] ]]; then
         e2label "$Part" "$newLabel"
-
-      # Modif btrfs
       elif test "$PartFstype" = "btrfs"; then
         btrfs filesystem label "$Part" "$newLabel"
-
+      elif test "$PartFstype" = "exfat"; then
+        exfatlabel "$Part" "$newLabel"
+      elif test "$PartFstype" = "udf"; then
+        udflabel "$Part" "$newLabel"
       elif test "$PartFstype" = "ntfs"; then
         ntfslabel "$Part" "$newLabel"
+      fi
+
+# gestion entree du fstab :
+      if [[ $PartFstype == ntfs || $PartFstype == "udf" || $PartFstype == "exfat" ]] ; then
         if ((PartPlug == 0)); then # partition interne
-          echo "LABEL=$newLabel $Mount/$newLabel auto defaults,x-gvfs-show,nohidden,uid=$SUDO_UID,gid=$SUDO_GID" | tee -a /etc/fstab | tee -a "$log"
+          echo "LABEL=$newLabel $MountDir/$newLabel auto defaults,x-gvfs-show,uid=$SUDO_UID,gid=$SUDO_GID" | tee -a /etc/fstab | tee -a "$log"
         else # partition externe NTFS
-          echo "LABEL=$newLabel $Mount/$newLabel auto defaults,nofail,x-systemd.device-timeout=1,x-gvfs-show,nohidden,uid=$SUDO_UID,gid=$SUDO_GID" | tee -a /etc/fstab | tee -a "$log"
+          echo "LABEL=$newLabel $MountDir/$newLabel auto defaults,nofail,x-systemd.device-timeout=1,x-gvfs-show,uid=$SUDO_UID,gid=$SUDO_GID" | tee -a /etc/fstab | tee -a "$log"
         fi
       fi
 
       if [[ $PartFstype == ext[2-4] || $PartFstype == "btrfs" ]]; then
         if ((PartPlug == 0)); then # partition interne
-          echo "LABEL=$newLabel $Mount/$newLabel $PartFstype defaults" | tee -a /etc/fstab | tee -a "$log"
+          echo "LABEL=$newLabel $MountDir/$newLabel $PartFstype defaults" | tee -a /etc/fstab | tee -a "$log"
         else # partition externe
-          echo "LABEL=$newLabel $Mount/$newLabel $PartFstype defaults,nofail,x-systemd.device-timeout=1" | tee -a /etc/fstab | tee -a "$log"
+          echo "LABEL=$newLabel $MountDir/$newLabel $PartFstype defaults,nofail,x-systemd.device-timeout=1" | tee -a /etc/fstab | tee -a "$log"
         fi
-
-    fi
-
-
-
+      fi
 
       log_file "/etc/fstab" "a"
 
-      part_data_path="$Mount/$newLabel"
+# gestion du montage :
+      part_data_path="$MountDir/$newLabel"
       ! test -d "$part_data_path" && mkdir -pv "$part_data_path"
-      systemctl daemon-reload
+
       if ! mount -a || test -z "$(grep -E ^LABEL="$newLabel"[[:space:]] /etc/fstab)"; then
         err "Inattendue , annulation des modifications !"
         mv -v /etc/fstab.BaK"$now_time" /etc/fstab # il faut enlever la ligne qui a étée ajouter au fstab
@@ -350,10 +327,14 @@ while true; do
         exit 3
       fi
 
-      part_data_user_dir="$Mount/$newLabel/$SUDO_USER-$newLabel"
+      systemctl daemon-reload
+
+# gestion dossier utilisateur :
+      part_data_user_dir="$MountDir/$newLabel/$SUDO_USER-$newLabel"
       ! test -d "$part_data_user_dir" && mkdir -v "$part_data_user_dir"
       chown -c "$SUDO_USER": "$part_data_user_dir"
 
+# gestion corbeille utilisateur :
       trash_user_dir="$part_data_path"/.Trash-"$SUDO_UID"
       ! test -d "$trash_user_dir" && mkdir -v "$trash_user_dir"
       chown -v "$SUDO_USER": "$trash_user_dir" && chmod -v 700 "$trash_user_dir"
@@ -371,7 +352,7 @@ while true; do
         exit 4
       fi
     else # mode test :
-      part_data_user_dir="$Mount/$newLabel/$SUDO_USER-$newLabel"
+      part_data_user_dir="$MountDir/$newLabel/$SUDO_USER-$newLabel"
       echo -e "\\033[0;33m ----------------------------------------------------------------------------- \\033[0;0m"
       echo
       blue "Vous pouvez maintenant accéder à votre partition en parcourant le dossier suivant : « $part_data_user_dir » ."
@@ -432,7 +413,7 @@ while true; do
     blue "Votre choix : les variable XDG + les liens symboliques"
     break
     ;;
-  A)
+  A|a)
     err "Annulation par l’utilisateur !"
     exit 0
     ;;
