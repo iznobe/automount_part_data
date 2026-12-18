@@ -137,7 +137,7 @@ while true; do
     MountDir="/run/media"
     break
     ;;
-  A)
+  A|a)
     err "Annulation par l’utilisateur !"
     exit 0
     ;;
