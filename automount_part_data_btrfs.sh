@@ -315,7 +315,10 @@ while true; do
 
 # gestion du point de montage :
       part_data_path="$MountDir/$newLabel"
-      mkdir -pv "$part_data_path" && chown -hc root: "$part_data_path" && chmod -c 755 "$part_data_path"
+      if ! mkdir -pv "$part_data_path" && chown -hc root: "$part_data_path" && chmod -c 755 "$part_data_path"; then
+        err "Échec lors de la création du dossier point de montage $part_data_path"
+        exit 3
+      fi
 
 # gestion du montage et vérification :
       if ! mount -a || test -z "$(grep -E ^LABEL="$newLabel"[[:space:]] /etc/fstab)"; then
@@ -332,7 +335,10 @@ while true; do
 
 # gestion dossier utilisateur :
       part_data_user_dir="$MountDir/$newLabel/$SUDO_USER-$newLabel"
-      mkdir -pv "$part_data_user_dir" && chown -hc "$SUDO_USER": "$part_data_user_dir"
+      if ! mkdir -pv "$part_data_user_dir" && chown -hc "$SUDO_USER": "$part_data_user_dir"; then
+        err "Échec lors de la création du dossier utilisateur $part_data_user_dir"
+        exit 3
+      fi
 
 # gestion corbeille utilisateur :
       trash_user_dir="$part_data_path"/.Trash-"$SUDO_UID"
