@@ -215,7 +215,7 @@ else
       read -rp "Voulez-vous changer l’étiquette de la partition « $Part » ? [O/n] "
       case "$REPLY" in
       N|n)
-        blue "Votre choix : non , je conserve l’étiquette actuelle « $Part »."
+        blue "Votre choix : non , je conserve l’étiquette actuelle « $PartLabel » pour « $Part »."
         newLabel="$PartLabel"
         break
         ;;
@@ -298,7 +298,7 @@ while true; do
       if [[ $PartFstype == ntfs || $PartFstype == "udf" || $PartFstype == "exfat" ]] ; then
         if ((PartPlug == 0)); then # partition interne
           echo "LABEL=$newLabel $MountDir/$newLabel auto defaults,x-gvfs-show,uid=$SUDO_UID,gid=$SUDO_GID" | tee -a /etc/fstab | tee -a "$log"
-        else # partition externe NTFS
+        else # partition externe
           echo "LABEL=$newLabel $MountDir/$newLabel auto defaults,nofail,x-systemd.device-timeout=1,x-gvfs-show,uid=$SUDO_UID,gid=$SUDO_GID" | tee -a /etc/fstab | tee -a "$log"
         fi
       fi
@@ -313,12 +313,13 @@ while true; do
 
       log_file "/etc/fstab" "a"
 
-# gestion du montage :
+# gestion du point de montage :
       part_data_path="$MountDir/$newLabel"
-      ! test -d "$part_data_path" && mkdir -pv "$part_data_path"
+      mkdir -pv "$part_data_path" && chown -hc root: "$part_data_path" && chmod -c 755 "$part_data_path"
 
+# gestion du montage et vérification :
       if ! mount -a || test -z "$(grep -E ^LABEL="$newLabel"[[:space:]] /etc/fstab)"; then
-        err "Inattendue , annulation des modifications !"
+        err "Inattendue lors du montage de la partition $newLabel => $Part , annulation des modifications !"
         mv -v /etc/fstab.BaK"$now_time" /etc/fstab # il faut enlever la ligne qui a étée ajouter au fstab
         systemctl daemon-reload
         sleep 1
@@ -331,14 +332,11 @@ while true; do
 
 # gestion dossier utilisateur :
       part_data_user_dir="$MountDir/$newLabel/$SUDO_USER-$newLabel"
-      ! test -d "$part_data_user_dir" && mkdir -v "$part_data_user_dir"
-      chown -c "$SUDO_USER": "$part_data_user_dir"
+      mkdir -pv "$part_data_user_dir" && chown -hc "$SUDO_USER": "$part_data_user_dir"
 
 # gestion corbeille utilisateur :
       trash_user_dir="$part_data_path"/.Trash-"$SUDO_UID"
-      ! test -d "$trash_user_dir" && mkdir -v "$trash_user_dir"
-      chown -v "$SUDO_USER": "$trash_user_dir" && chmod -v 700 "$trash_user_dir"
-      if test -d "$trash_user_dir"; then
+      if mkdir -pv "$trash_user_dir" && chown -hc "$SUDO_USER:" "$trash_user_dir" && chmod -c 700 "$trash_user_dir"; then
         echo
         info "Création de la corbeille réussie"
         echo
@@ -348,7 +346,7 @@ while true; do
         echo
         echo -e "\\033[0;33m ----------------------------------------------------------------------------- \\033[0;0m"
       else
-        err "Inconnue !"
+        err "Échec lors de la création ou de la configuration de la corbeille $trash_user_dir"
         exit 4
       fi
     else # mode test :
