@@ -441,28 +441,57 @@ if "$deplace" ; then
   for elem in "$home"/*; do
     if test -d "$elem"; then
       dir_name=${elem##*/}
+      if [[ "$dir_name" =~ ^\. ]] || test "$dir_name" = "snap" -o "$dir_name" = "thunderbird.tmp"; then
+        echo " ! Dossier système , à ne pas déplacer : $dir_name !"
+        continue
+      fi
+      if test -L "$elem"; then
+        echo "  ! $dir_name est un lien , pas de déplacement ."
+        continue
+      fi
       dir_tab+=( "$dir_name" )
-      if [[ "$dir_name" =~ ^\. ]] || test "$dir_name" = "snap" -o "$dir_name" = "thunderbird.tmp"; then echo " ! Dossier système , à ne pas déplacer : $dir_name !"; continue;fi
-      if test -L "$elem"; then echo "  ! $dir_name est un lien , pas de déplacement ."; continue;fi
       # déplacement des dossiers
       echo "Déplacement du dossier « $dir_name » en cours ..."
       if "$do_change"; then
         sudo -u "$SUDO_USER" mv "$elem" "$part_data_user_dir"
+        if (( $? != 0 )); then
+          err "Copie non effectuée !"
+          exit 1
+        fi
       fi
-      if (( $? != 0)); then
-        err "Copie non effectuée !"
-        exit 1
+    fi
+  done
+else
+  info "Récupération des dossiers déjà présents sur la partition cible : \n"
+  for elem in "$part_data_user_dir"/*; do
+    if test -d "$elem"; then
+      dir_name=${elem##*/}
+      dir_tab+=( "$dir_name" )
+      # Si un dossier vide portant le même nom existe déjà dans $home (ex: Images, Documents), on le supprime pour permettre la création du lien symbolique
+      if test \( "$REPLY" = "2" -o "$REPLY" = "3" \) -a -d "$home/$dir_name" -a ! -L "$home/$dir_name"; then
+        if "$do_change"; then
+          sudo -u "$SUDO_USER" rmdir "$home/$dir_name" 2>/dev/null || info "Attention : $home/$dir_name n'est pas vide, le lien symbolique ne pourra pas le remplacer."
+        fi
       fi
     fi
   done
 fi
 
-if test "$REPLY" == "2" -o "$REPLY" == "3"; then
+if test "$REPLY" = "2" -o "$REPLY" = "3"; then
   printf "\n"
   info "création des liens symboliques :"
   printf "\n"
   for dir_name in "${dir_tab[@]}"; do
-    sudo -u "$SUDO_USER" ln -s "$part_data_user_dir/$dir_name" "$home"
+    if test -L "$home/$dir_name"; then
+      info "Suppression de l'ancien lien symbolique « $home/$dir_name »..."
+      "$do_change" && sudo -u "$SUDO_USER" unlink "$home/$dir_name"
+    fi
+
+    if test ! -e "$home/$dir_name"; then
+      "$do_change" && sudo -u "$SUDO_USER" ln -sn "$part_data_user_dir/$dir_name" "$home/$dir_name"
+    else
+      err "Impossible de créer le lien « $home/$dir_name » : un vrai dossier non vide ou un fichier existe déjà !"
+    fi
   done
 fi
 
@@ -488,7 +517,7 @@ if test "$REPLY" == "1" -o "$REPLY" == "3"; then
         # Construction des éléments :
         if test -n "$xdg_var_name"; then
           echo "Modification de la variable : « $xdg_var_name » => $part_data_user_dir/$dir_name"
-         "$do_change" && sudo -u "$SUDO_USER" xdg-user-dirs-update --set "$xdg_var_name"  "$part_data_user_dir/$dir_name"
+          "$do_change" && sudo -u "$SUDO_USER" xdg-user-dirs-update --set "$xdg_var_name" "$part_data_user_dir/$dir_name"
         else
           info "Pas de modification de la variable XDG pour le dossier « $dir_name »"
         fi
@@ -508,7 +537,7 @@ if test "$REPLY" == "1" -o "$REPLY" == "3"; then
         done
         # Construction des éléments :
         echo "Modification du marque-pages : « file://$part_data_user_dir/$enco_dir $dir_name » pour GNOME bookmarks"
-        "$do_change" && sudo -u "$SUDO_USER" echo "file://$part_data_user_dir/$enco_dir $dir_name" | tee -a "$gnome_book_file"
+        "$do_change" && sudo -u "$SUDO_USER" echo "file://$part_data_user_dir/$enco_dir $dir_name" | sudo -u "$SUDO_USER" tee -a "$gnome_book_file" > /dev/null
       else
         info "Pas de modification de marque-pages GNOME a effectuer pour le dossier « $dir_name »"
       fi
@@ -517,7 +546,6 @@ if test "$REPLY" == "1" -o "$REPLY" == "3"; then
     fi
 
     if test -f "$qt_book_file"; then # QT
-      # install xmlstarlet :
       if ! dpkg-query -f '${binary:Package}\n' -W "xmlstarlet" &>/dev/null; then
         apt-get install -qq "xmlstarlet"
       fi
@@ -529,22 +557,22 @@ if test "$REPLY" == "1" -o "$REPLY" == "3"; then
         echo "Modification du marque-pages : « file://$part_data_user_dir/$enco_dir $dir_name » pour QT bookmarks"
         "$do_change" && sudo -u "$SUDO_USER" xmlstarlet ed -L -N xmlns:bookmark='http://www.freedesktop.org/standards/desktop-bookmarks' -u "//bookmark[@href='file://$home/$enco_dir']/@href" -v "file://$part_data_user_dir/$enco_dir" "$qt_book_file"
       fi
-    else # FIN bookmarks QT
+    else
       info "Pas de fichier « $qt_book_file » a traiter !"
     fi
   done
 fi
 
-test -f "$gnome_book_file" && sudo -u "$SUDO_USER" sort -t' ' +1 -d "$gnome_book_file" -o "$gnome_book_file" # trie les bookmarks par ordre alphabetique
 log_file "$xdg_conf_file" "a"
 log_file "$gnome_book_file" "a"
 log_file "$qt_book_file" "a"
 if "$do_change"; then
+  test -f "$gnome_book_file" && sudo -u "$SUDO_USER" sort -t' ' +1 -d "$gnome_book_file" -o "$gnome_book_file" # trie les bookmarks par ordre alphabetique
   sudo -u "$SUDO_USER" echo -e "état du home APRES modifs :" | sudo -u "$SUDO_USER" tee -a "$log" > /dev/null
-  sudo -u "$SUDO_USER" ls -l  | sudo -u "$SUDO_USER" tee -a "$log" > /dev/null
+  sudo -u "$SUDO_USER" ls -l "$home" | sudo -u "$SUDO_USER" tee -a "$log" > /dev/null
 fi
 echo
-"$do_change" && info "pour voir l'état des fichiers modifiés passer la commande suivante : cat automount.log$now_time"
+"$do_change" && info "pour voir l'état des fichiers modifiés passer la commande suivante : cat $log"
 echo
 blue "Script pour montage de partition de données terminé avec succès !"
 echo
