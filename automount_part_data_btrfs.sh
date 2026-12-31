@@ -457,7 +457,7 @@ if "$deplace" ; then
   done
 fi
 
-if test "$REPLY" == "2" -a "$REPLY" == "3"; then
+if test "$REPLY" == "2" -o "$REPLY" == "3"; then
   printf "\n"
   info "création des liens symboliques :"
   printf "\n"
@@ -466,7 +466,7 @@ if test "$REPLY" == "2" -a "$REPLY" == "3"; then
   done
 fi
 
-if test "$REPLY" == "1" -a "$REPLY" == "3"; then
+if test "$REPLY" == "1" -o "$REPLY" == "3"; then
   printf "\n"
   info "Modifications des variables XDG et des marque-pages :"
   printf "\n"
